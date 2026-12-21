@@ -1,10 +1,11 @@
-cmake_minimum_required(VERSION 3.2)
+cmake_minimum_required(VERSION 3.20)
 project( drdk-dl )
 
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 23)
 
 if(CMAKE_COMPILER_IS_GNUCXX)
 	set(CMAKE_CXX_FLAGS "-Wall -Wextra")
+	set(CMAKE_CXX_FLAGS_DEBUG "-fsanitize=address")
 endif()
 
 if (NOT CMAKE_BUILD_TYPE)
@@ -23,9 +24,7 @@ if (NOT USE_QT)
 	pkg_check_modules(PC_LIBJSONC REQUIRED json-c)
 	pkg_check_modules(PC_LIBCURL REQUIRED libcurl)
 	list(APPEND SOURCES curl.cpp json-c.cpp)
-endif()
-
-if (USE_QT)
+else()
 	list(APPEND SOURCES qt.cpp)
 endif()
 
@@ -33,9 +32,7 @@ endif()
 # I assume that libraries are in standard locations. This is just to make sure
 # the build bails out if the libraries are not found.
 
-file(GLOB_RECURSE ALL_HEADERS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} *.h *.hpp)
-
-add_executable( drdk-dl ${SOURCES} ${ALL_HEADERS})
+add_executable( drdk-dl ${SOURCES} )
 
 if (NOT WIN32)
 	target_link_libraries(drdk-dl curl json-c crypto)

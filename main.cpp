@@ -19,7 +19,6 @@
 #ifdef __WIN32
 	#include <QCoreApplication>
 #endif
-using namespace std;
 
 static bool _debug = false;
 
@@ -85,8 +84,7 @@ std::string decrypt_uri(const std::string& encrypted_uri) {
 	return plaintext;
 }
 
-
-string get_value(const char* key, const string& data) {
+std::string get_value(const char* key, const std::string& data) {
 	int start_index;
 	int end_index;
 
@@ -115,7 +113,7 @@ error_out:
 	return "";
 }
 
-bool extract_html_metadata(struct video_meta& meta, const string& page) {
+bool extract_html_metadata(struct video_meta& meta, const std::string& page) {
 	meta.resource = get_value("data-resource", page);
 	meta.image = get_value("data-image", page);
 
@@ -135,17 +133,16 @@ bool extract_html_metadata(struct video_meta& meta, const string& page) {
 	return true;
 }
 
-
-void extract_playlist(struct video_meta& meta, const string& page) {
+void extract_playlist(struct video_meta& meta, const std::string& page) {
 	unsigned int bandwidth = 0;
-	string line;
-	istringstream stream(page);
+	std::string line;
+	std::istringstream stream(page);
 	while (getline(stream, line)) {
 		if (_debug)
 			printf("Line: %s\n", line.c_str());
-		if (line.find("#EXT-X-STREAM-INF:") != string::npos) {
+		if (line.find("#EXT-X-STREAM-INF:") != std::string::npos) {
 			size_t idx = line.find("BANDWIDTH");
-			if (idx == string::npos)
+			if (idx == std::string::npos)
 				continue;
 			int start_idx = line.find("=", idx+1)+1;
 			int end_idx = line.find(",", idx+1);
@@ -155,9 +152,9 @@ void extract_playlist(struct video_meta& meta, const string& page) {
 			continue;
 		}
 
-		if (line.find("EXT-X-MEDIA:TYPE=SUBTITLES") != string::npos) {
+		if (line.find("EXT-X-MEDIA:TYPE=SUBTITLES") != std::string::npos) {
 			size_t start_idx = line.find("URI=\"");
-			if (start_idx == string::npos)
+			if (start_idx == std::string::npos)
 				continue;
 			start_idx += 5;
 			int end_idx = line.find("\"", start_idx);
@@ -185,14 +182,13 @@ void extract_playlist(struct video_meta& meta, const string& page) {
 	}
 }
 
-
 void trim(std::string& s) {
 	while (s.size() > 0 && s[s.size()-1] == '\r')
 		s.resize(s.size()-1);
 }
 
-void fetch_video(IHttp* http, struct video_meta& meta, const string& playlist, const std::string& extension) {
-	string targetfilename = meta.program_name + extension;
+void fetch_video(IHttp* http, struct video_meta& meta, const std::string& playlist, const std::string& extension) {
+	std::string targetfilename = meta.program_name + extension;
 	FILE* targetfile;
 
 	for (size_t idx=0; idx<targetfilename.size(); idx++) {
@@ -211,8 +207,8 @@ void fetch_video(IHttp* http, struct video_meta& meta, const string& playlist, c
 		return;
 	}
 
-	string line;
-	istringstream stream(playlist);
+	std::string line;
+	std::istringstream stream(playlist);
 	while (getline(stream, line)) {
 		trim(line);
 		if (line[0] != '#') {
@@ -224,9 +220,7 @@ void fetch_video(IHttp* http, struct video_meta& meta, const string& playlist, c
 	fclose(targetfile);
 
 	printf("\n");
-
 }
-
 
 int main(int argc, char *argv[])
 {
@@ -269,8 +263,8 @@ int main(int argc, char *argv[])
 		return EXIT_FAILURE;
 	}
 
-	map<unsigned int, string>::reverse_iterator it = meta.playlists.rbegin();
-	string playlist_uri = it->second;
+	std::map<unsigned int, std::string>::reverse_iterator it = meta.playlists.rbegin();
+	std::string playlist_uri = it->second;
 	printf("Using bandwidth=%d\n", it->first);
 
 	// Subtitles

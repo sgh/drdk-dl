@@ -1,11 +1,16 @@
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <map>
 #include <print>
+#include <random>
 #include <string>
 #include <thread>
 
@@ -15,6 +20,22 @@
 #ifdef __WIN32
 #include <QCoreApplication>
 #endif
+
+std::atomic<bool> g_stop{false};
+
+FILE* open_fifo(const char* path) {
+	while (!g_stop) {
+		int fd = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd >= 0) {
+			fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);  // blocking writes again
+			return fdopen(fd, "w");
+		}
+		if (errno != ENXIO)  // ENXIO = no reader yet
+			return nullptr;
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+	return nullptr;
+}
 
 void fetch_url(IHttp& http, std::string_view url) {
 	FILE* targetfile;
@@ -44,7 +65,7 @@ void fetch_url_to_file(std::string_view url, std::string_view distination_file) 
 
 	// std::println("Saving to file: {}", targetfilename);
 
-	targetfile = fopen(targetfilename.c_str(), "w+");
+	targetfile = open_fifo(targetfilename.c_str());
 
 	if (targetfile == NULL) {
 		fprintf(stderr, "Error opening file.");
@@ -188,11 +209,20 @@ void trim(std::string& s) {
 		s.resize(s.size() - 1);
 }
 
-bool interrupted = false;
 void my_handler(int s) {
 	printf("Caught signal %d\n", s);
-	interrupted = true;
-	exit(1);
+	g_stop = true;
+}
+
+std::string tempFilePath(std::string_view prefix) {
+	static std::mt19937 gen{std::random_device{}()};
+	static std::uniform_int_distribution<> dist{0, std::numeric_limits<uint8_t>::max()};
+	std::string name;
+	static constexpr auto num_bits = 128;  // i.e. long enough to avoid collisions (see UUID)
+	for (auto i = 0; i < (num_bits / std::numeric_limits<uint8_t>::digits); ++i) {
+		name += std::format("{:02x}", dist(gen));
+	}
+	return std::filesystem::temp_directory_path().string() + "/" + std::string(prefix) + "_" + name;
 }
 
 int main(int argc, const char* argv[]) {
@@ -211,6 +241,8 @@ int main(int argc, const char* argv[]) {
 	sigIntHandler.sa_flags = 0;
 
 	sigaction(SIGINT, &sigIntHandler, NULL);
+
+	signal(SIGPIPE, SIG_IGN);
 
 	std::string_view url = argv[1];
 	auto http = createHttp();
@@ -288,41 +320,53 @@ int main(int argc, const char* argv[]) {
 			std::string srt_filename = basename + "." + name + ".srt";
 			std::println("fetching subtiltes {}", name);
 			fetch_url_combine(*http, srt_filename, vp.files);
+			if (g_stop)
+				break;
 		}
 	}
 
+	auto videoFifoFile = tempFilePath("video");
+	auto audioFifoFile = tempFilePath("audio");
+
 	// Fetch video function
-	auto fetch_video = [](const video_playlist& playlist) {
+	auto fetch_video = [videoFifoFile](const video_playlist& playlist) {
 		for (const auto& url : playlist.files) {
 			std::println("fetching video {}", url);
-			fetch_url_to_file(url, "video_pipe");
+			fetch_url_to_file(url, videoFifoFile);
 		}
 	};
 
 	// Fetch audio function
-	auto fetch_audio = [](const video_playlist& playlist) {
+	auto fetch_audio = [audioFifoFile](const video_playlist& playlist) {
 		for (auto& url : playlist.files) {
 			std::println("fetching audio {}", url);
-			fetch_url_to_file(url, "audio_pipe");
+			fetch_url_to_file(url, audioFifoFile);
 		}
 	};
 
-	mkfifo("audio_pipe", 0666);
-	mkfifo("video_pipe", 0666);
+	std::println("VideoFifo: ", videoFifoFile);
+	std::println("AudioFifo: ", audioFifoFile);
+
+	mkfifo(audioFifoFile.c_str(), 0666);
+	mkfifo(videoFifoFile.c_str(), 0666);
 
 	std::thread video_thread(fetch_video, videoToFetch);
 	std::thread audio_thread(fetch_audio, audioToFetch);
 
 	// TODO sanitize outputFilename to avoid command injection.
-	auto ffmepgCommand = std::format("ffmpeg -i video_pipe -i audio_pipe  -c copy {}", outputFilename);
+	auto ffmepgCommand = std::format("ffmpeg -i {} -i {}  -c copy {}", videoFifoFile, audioFifoFile, outputFilename);
 	std::println("ffmpeg command: {}", ffmepgCommand);
-	system(ffmepgCommand.c_str());
+	int status = 0;
+	if (!g_stop)
+		status = system(ffmepgCommand.c_str());
+	g_stop = true;
+	bool interrupted = WIFEXITED(status) && WEXITSTATUS(status) == 255;
 
 	audio_thread.join();
 	video_thread.join();
 
-	std::filesystem::remove("audio_pipe");
-	std::filesystem::remove("video_pipe");
+	std::filesystem::remove(videoFifoFile);
+	std::filesystem::remove(audioFifoFile);
 
 	if (interrupted)
 		std::filesystem::remove(outputFilename);

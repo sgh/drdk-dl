@@ -1,8 +1,12 @@
 #include <curl/curl.h>
 
+#include <atomic>
+
 #include "http.h"
 
 static bool run_curl_global_init = true;
+
+extern std::atomic<bool> g_stop;
 
 class Curl : public IHttp {
 	CURL* _curl;
@@ -65,7 +69,7 @@ public:
 			last_tv = tv;
 		}
 
-		return 0;
+		return g_stop ? 1 : 0;
 	}
 
 	virtual std::string getToFile(std::string_view url, FILE* file,
